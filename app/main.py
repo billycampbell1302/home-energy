@@ -827,6 +827,51 @@ def peaksave(f: Flag):
     return {"peaksave": f.on}
 
 
+@app.get("/reports/view/{name}")
+def report_view(name: str, k: str = ""):
+    """The report inside the app: a Back bar at the top, Share/Save, and the pages as images (iPhone friendly)."""
+    from . import pdfreport
+    import os
+    if "/" in name or not name.endswith(".pdf") or not pdfreport.check_link(name, k):
+        raise HTTPException(403, "Link not valid")
+    if not os.path.exists(os.path.join(pdfreport.REPORTS, name)):
+        raise HTTPException(404, "Report not found")
+    pages = pdfreport.page_images(name)
+    pdf = pdfreport.pdf_link(name)
+    imgs = "".join(f'<img src="/reports/page/{p}?k={pdfreport._sig(p)}" alt="page {i + 1}">' for i, p in enumerate(pages))
+    title = name[:-4].replace("-", " ", 1)
+    return HTMLResponse(f"""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Report</title><style>
+body{{margin:0;background:#0d0f13;font-family:-apple-system,sans-serif;color:#eef0f4}}
+.bar{{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;
+padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:rgba(13,15,19,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid #262b35}}
+a,button{{font:inherit;font-size:16px;color:#ff8a3d;background:none;border:0;text-decoration:none;padding:6px 4px}}
+img{{display:block;width:100%;max-width:820px;margin:12px auto;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.4)}}
+.pad{{padding:0 10px calc(env(safe-area-inset-bottom) + 20px)}}</style></head><body>
+<div class="bar"><a href="/" onclick="if(history.length>1&&document.referrer){{history.back();return false}}">‹ Back</a>
+<span style="color:#98a0ad;font-size:14px">{title}</span><button onclick="share()">Share / Save</button></div>
+<div class="pad">{imgs}</div>
+<script>
+async function share(){{
+  try {{
+    const r = await fetch('{pdf}'); const b = await r.blob();
+    const f = new File([b], '{name}', {{type:'application/pdf'}});
+    if (navigator.canShare && navigator.canShare({{files:[f]}})) return await navigator.share({{files:[f], title:'Energy report'}});
+  }} catch(e) {{ if (e && e.name === 'AbortError') return; }}
+  location.href = '{pdf}';
+}}
+</script></body></html>""")
+
+
+@app.get("/reports/page/{name}")
+def report_page(name: str, k: str = ""):
+    from . import pdfreport
+    import os
+    if "/" in name or not name.endswith(".png") or not pdfreport.check_link(name, k):
+        raise HTTPException(403, "Link not valid")
+    return FileResponse(os.path.join(pdfreport.REPORTS, name), media_type="image/png")
+
+
 @app.get("/reports/{name}")
 def report_pdf(name: str, k: str = ""):
     """A report PDF: opens from the notification link (signed) or when logged in."""

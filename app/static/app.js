@@ -584,13 +584,13 @@ async function loadWeekCheck(data) {
 // ---------- PDF reports ----------
 function renderReports(list) {
   setFold('reports', list.length ? `${list.length} report${list.length > 1 ? 's' : ''}` : 'first one on Monday');
-  $('reports').innerHTML = list.length ? list.map((r) => `<a class="line" href="${r.url}" target="_blank" style="text-decoration:none;color:inherit"><span>📄</span><span style="flex:1">${r.kind === 'weekly' ? 'Week of' : 'Month of'} ${new Date(r.date).toLocaleDateString([], r.kind === 'weekly' ? {day: 'numeric', month: 'short', year: 'numeric'} : {month: 'long', year: 'numeric'})}</span><span class="muted">Open ›</span></a>`).join('')
+  $('reports').innerHTML = list.length ? list.map((r) => `<a class="line" href="${r.url}" style="text-decoration:none;color:inherit"><span>📄</span><span style="flex:1">${r.kind === 'weekly' ? 'Week of' : 'Month of'} ${new Date(r.date).toLocaleDateString([], r.kind === 'weekly' ? {day: 'numeric', month: 'short', year: 'numeric'} : {month: 'long', year: 'numeric'})}</span><span class="muted">Open ›</span></a>`).join('')
     : '<p class="muted">No reports yet.</p>';
 }
 async function loadReports() { try { renderReports(await api('/api/reports')); } catch (_) {} }
 async function makeReport(kind) {
   toast('Making the report…');
-  try { const r = await api('/api/reports', {kind}); renderReports(r.reports); window.open(r.url, '_blank'); }
+  try { const r = await api('/api/reports', {kind}); renderReports(r.reports); location.href = r.url; }
   catch (e) { toast(e.message || 'Could not make the report'); }
 }
 

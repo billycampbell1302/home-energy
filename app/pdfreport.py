@@ -306,13 +306,35 @@ def build(kind: str, s: int, e: int, ps: int, pe: int, label: str, prev_label: s
     return name
 
 
+def _sig(name: str) -> str:
+    return hmac.new(SESSION_SECRET.encode() + b"reports", name.encode(), hashlib.sha256).hexdigest()[:20]
+
+
 def link(name: str) -> str:
-    sig = hmac.new(SESSION_SECRET.encode() + b"reports", name.encode(), hashlib.sha256).hexdigest()[:20]
-    return f"/reports/{name}?k={sig}"
+    """The in-app viewer page (with a Back button) - what notifications and the list open."""
+    return f"/reports/view/{name}?k={_sig(name)}"
+
+
+def pdf_link(name: str) -> str:
+    return f"/reports/{name}?k={_sig(name)}"
 
 
 def check_link(name: str, k: str) -> bool:
-    return hmac.compare_digest(link(name).split("k=")[1], k or "")
+    return hmac.compare_digest(_sig(name), k or "")
+
+
+def page_images(name: str) -> list:
+    """Each page as a PNG (made once, kept next to the PDF) - iPhones show these properly inside the app."""
+    import pypdfium2 as pdfium
+    base = os.path.join(REPORTS, name[:-4])
+    out = []
+    pdf = pdfium.PdfDocument(os.path.join(REPORTS, name))
+    for i in range(len(pdf)):
+        png = f"{base}-p{i + 1}.png"
+        if not os.path.exists(png):
+            pdf[i].render(scale=2).to_pil().save(png, optimize=True)
+        out.append(os.path.basename(png))
+    return out
 
 
 def listing() -> list:
