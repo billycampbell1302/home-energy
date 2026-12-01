@@ -469,6 +469,7 @@ async function loadPlan() {
       <div><i style="background:#7cc4ff;width:3px"></i>Kids usually up (faint = still learning, 06:30 assumed)</div>
       <div class="muted">Thick bar = the app's plan · thin bar = your Hive schedule now · number = days of data for that weekday. Tap a day for details.</div>
     </div>`;
+  renderCompare();
   renderPlanDay();
   renderRecent();
   renderCalib();
@@ -528,6 +529,36 @@ function whoLine(b, i) {
     chip('Both of you in', b.all_in, true, CHIP_HELP.both) + chip('Flat empty', b.empty, false, CHIP_HELP.empty) +
     `<div id="${id}" class="muted" style="display:none;font-size:13px;background:#1b1f27;border-radius:8px;padding:8px;margin-top:4px"></div>`;
 }
+function renderCompare() {
+  const c = PLAN.compare, card = $('plan-cmp-card');
+  if (!c) { card.hidden = true; return; }
+  card.hidden = false;
+  const gp = (v) => '£' + Number(v).toFixed(2);
+  const sv = (v) => v > 0.004 ? `<span style="color:#5fd38d">saves ${gp(v)}</span>` : v < -0.004 ? `<span style="color:#ff8a3d">costs ${gp(-v)} more</span>` : 'same';
+  let h = '';
+  if (!c.n_full) {
+    h = '<p class="muted">Needs a full day of data for at least one weekday before it can compare – check back in a few days.</p>';
+  } else {
+    h = `<div class="row" style="align-items:baseline"><span style="font-size:26px;font-weight:700">${c.saved_week_gbp >= 0 ? gp(c.saved_week_gbp) : '–' + gp(-c.saved_week_gbp)}</span>
+         <span class="muted">${c.saved_week_gbp >= 0 ? 'a week saved' : 'a week more'} (${c.saved_pct >= 0 ? c.saved_pct : -c.saved_pct}% of heating gas)</span></div>
+      <table style="width:100%;font-size:14px;margin:8px 0;border-collapse:collapse">
+        <tr class="muted" style="font-size:12px"><td></td><td>Boiler on</td><td>Gas</td><td>Cold while in</td></tr>
+        <tr><td><b>App's plan</b></td><td>${c.plan_h} h</td><td>${gp(c.plan_gbp)}</td><td>${c.plan_cold_h} h</td></tr>
+        <tr><td><b>Your Hive</b></td><td>${c.hive_h} h</td><td>${gp(c.hive_gbp)}</td><td>${c.hive_cold_h} h</td></tr>
+      </table>
+      <div class="muted" style="font-size:12px">Over the ${c.n_full} day${c.n_full === 1 ? '' : 's'} this week with full data, scaled to 7 days.</div>`;
+  }
+  h += `<details style="margin-top:8px"><summary class="muted" style="font-size:13px">Each day</summary><div style="font-size:13px">` +
+    c.days.map((d) => `<div class="row" style="padding:4px 0;border-top:1px solid var(--line)"><span>${esc(d.label)}</span><span>${d.plan_h} h vs ${d.hive_h} h · ${d.full ? sv(d.saved_gbp) : '<span class="muted">part data</span>'}</span></div>`).join('') +
+    `</div></details>
+    <details style="margin-top:4px"><summary class="muted" style="font-size:13px">How this is worked out</summary><ul class="muted" style="font-size:12px;margin:4px 0 0 18px;padding:0">
+      <li>Both schedules are run through the learned model of your flat (how fast it warms and loses heat) with the Met Office forecast for each hour.</li>
+      <li>Gas: ${c.kwh_per_hour} kWh per hour the boiler is called for${c.rate_fitted ? ` – measured from ${c.rate_days} days of your meter` : ` – a typical figure until it has 7 full days of meter + boiler data (${c.rate_days} so far)`}, at ${c.gas_rate}p/kWh. Standing charge and hot water are the same either way, so they're left out.</li>
+      <li>"Cold while in" = time the flat would be more than half a degree under the comfort temperature while someone's usually home.</li>
+      <li>Times with no data yet copy your Hive schedule, so they count as no change.${c.model_confident ? '' : ' The flat model is still learning, so treat this as rough.'}</li>
+    </ul></details>`;
+  $('plan-cmp').innerHTML = h;
+}
 function renderPlanDay() {
   const d = PLAN.days[planDay];
   $('plan-days').innerHTML = PLAN.days.map((x, i) => `<button class="small ${i === planDay ? 'primary' : ''}" onclick="planDay=${i};renderPlanDay()">${esc(x.label.split(' ')[0])}</button>`).join('');
@@ -544,7 +575,13 @@ function renderPlanDay() {
     html += `<p class="muted">No data for ${esc(d.plural)} yet – this fills in after the first one. Until then your Hive schedule runs as normal.</p>`;
   } else {
     html += `<div class="muted" style="font-size:13px">Based on ${d.days_seen} ${esc(d.days_seen === 1 ? d.plural.slice(0, -1) : d.plural)} · covers ${d.known_hours} of 24 h so far` +
-      (d.known_hours >= 23 ? ` · warm for <b>${d.warm_hours} h</b> vs ${d.hive_hours} h on your Hive schedule (the boiler only fires when it drops below)` : '') + '</div>';
+      (d.known_hours >= 23 ? ` · warm for <b>${d.warm_hours} h</b> vs ${d.hive_hours} h on your Hive schedule` : '') + '</div>';
+    if (d.compare) {
+      const c = d.compare, diff = c.saved_gbp;
+      html += `<div style="font-size:14px;margin-top:6px;padding:8px;border-radius:8px;background:var(--card2,#1b1f27)">🔥 Boiler on about <b>${c.plan_h} h</b> (£${c.plan_gbp.toFixed(2)}) with the plan vs <b>${c.hive_h} h</b> (£${c.hive_gbp.toFixed(2)}) on your Hive schedule` +
+        (c.full ? ` – ${diff >= 0 ? `<b style="color:#5fd38d">saves £${diff.toFixed(2)}</b>` : `<b style="color:#ff8a3d">£${(-diff).toFixed(2)} more</b>`}` : ' <span class="muted">(part data – gaps copy Hive)</span>') +
+        (c.hive_cold_min - c.plan_cold_min >= 15 ? `<div class="muted" style="font-size:12px;margin-top:2px">Also warmer when you're in: ${Math.round((c.hive_cold_min - c.plan_cold_min) / 6) / 10} h less time too cold</div>` : '') + '</div>';
+    }
     html += d.blocks.map((b, bi) => `<div style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px">
         <div class="row"><b>${b.from}–${b.to === '00:00' ? '24:00' : b.to}</b><span class="pill ${b.warm ? 'on' : ''}">${b.state === 'nodata' ? 'no data' : b.warm ? b.target + '°' : 'low ' + b.target + '°'}</span></div>
         ${b.state === 'warm' || b.state === 'low' ? `<div style="margin-top:4px">${whoLine(b, bi)}</div>` : ''}

@@ -314,6 +314,122 @@ def calibration(occ: dict, temps: dict) -> list:
     return out
 
 
+# ---------- plan vs your Hive schedule, in hours and £ ----------
+def _target_profiles(d: dict) -> tuple:
+    """Per-minute target for the app's plan and for the Hive schedule. Where the plan has no data it copies Hive."""
+    hive = [None] * 1440
+    hb = d["hive"]
+    for b in hb:
+        for t in range(b["start"], min(1440, b["end"] + (1 if b["end"] >= 1439 else 0))):
+            hive[t] = b["target"]
+    first = next((v for v in hive if v is not None), LOW)
+    lead = hb[-1]["target"] if hb else first        # before today's first slot: yesterday's last one carries on
+    for t in range(1440):
+        if hive[t] is None:
+            hive[t] = lead
+        lead = hive[t]
+    plan = [LOW] * 1440
+    want = [None] * 1440                              # when someone's usually in and should be comfortable
+    for b in d["blocks"]:
+        if b["state"] == "nodata":
+            for t in range(b["start"], b["end"]):
+                plan[t] = hive[t]
+        elif b["warm"]:
+            for t in range(max(0, b["start"] - b.get("preheat_min", 0)), max(0, b["end"] - b.get("coast_min", 0))):
+                plan[t] = max(plan[t], b["target"])
+            for t in range(b["start"], b["end"]):
+                want[t] = b["target"]
+    return plan, hive, want
+
+
+def _simulate(target: list, outdoor: list, m: dict, want: list) -> tuple:
+    """Run the learned model of the flat through a day: (boiler-on minutes, minutes too cold while someone's in).
+       The day is run twice so it starts from a realistic temperature."""
+    T, on_min, cold = 18.0, 0, 0
+    for rep in range(2):
+        on_min = cold = 0
+        for t in range(1440):
+            on = T < target[t]
+            T += ((m["a"] if on else 0) - m["k"] * (T - outdoor[t])) / 60
+            on_min += on
+            if want[t] is not None and T < want[t] - 0.5:
+                cold += 1
+    return on_min, cold
+
+
+def gas_per_boiler_hour() -> dict:
+    """Gas kWh per hour of Hive calling for heat, fitted from real days (meter gas against boiler-on time).
+       The part that doesn't depend on heating (hot water, cooking) is the intercept and doesn't count."""
+    with db._lock:
+        rows = db._conn.execute("SELECT ts, boiler_on FROM readings WHERE ts>=? AND boiler_on IS NOT NULL", (time.time() - 60 * 86400,)).fetchall()
+        gas = db._conn.execute("SELECT ts, kwh FROM energy WHERE fuel='gas' AND ts>=?", (time.time() - 61 * 86400,)).fetchall()
+    on, n = defaultdict(int), defaultdict(int)
+    for ts, b in rows:
+        k = datetime.fromtimestamp(ts).date().isoformat()
+        n[k] += 1
+        on[k] += int(bool(b))
+    g, gn = defaultdict(float), defaultdict(int)
+    for ts, kwh in gas:
+        k = datetime.fromtimestamp(ts).date().isoformat()
+        g[k] += kwh
+        gn[k] += 1
+    today = datetime.now().date().isoformat()
+    pts = [(24 * on[k] / n[k], g[k]) for k in n if k != today and n[k] >= 240 and gn.get(k, 0) >= 46 and g[k] > 0]
+    if len(pts) >= 7:
+        mx, my = sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts)
+        den = sum((x - mx) ** 2 for x, _ in pts)
+        if den > 1:
+            slope = sum((x - mx) * (y - my) for x, y in pts) / den
+            if 2 <= slope <= 30:
+                return {"kwh": round(slope, 1), "days": len(pts), "fitted": True}
+    return {"kwh": 8.0, "days": len(pts), "fitted": False}   # typical combi on a flat until its own figure is fitted
+
+
+def compare(days: list, temps: dict) -> dict | None:
+    from . import thermal
+    from .bright import tariff_settings
+    m = thermal.model()
+    if not (m.get("a") and m.get("k")):
+        return None
+    rate = gas_per_boiler_hour()
+    price = tariff_settings().get("gas_rate") or 7.97
+    rows, tot = [], defaultdict(float)
+    for d in days:
+        if not d["hive"]:
+            continue
+        day = datetime.fromisoformat(d["date"])
+        fallback = d["outdoor_min"] if d["outdoor_min"] is not None else 8.0
+        outdoor = []
+        for h in range(24):
+            v = temps.get((day + timedelta(hours=h)).strftime("%Y-%m-%dT%H:00"), fallback)
+            outdoor += [v] * 60
+        plan_t, hive_t, want = _target_profiles(d)
+        p_on, p_cold = _simulate(plan_t, outdoor, m, want)
+        h_on, h_cold = _simulate(hive_t, outdoor, m, want)
+        full = d["known_hours"] >= 23
+        r = {"date": d["date"], "label": d["label"], "full": full,
+             "plan_h": round(p_on / 60, 1), "hive_h": round(h_on / 60, 1),
+             "plan_gbp": round(p_on / 60 * rate["kwh"] * price / 100, 2), "hive_gbp": round(h_on / 60 * rate["kwh"] * price / 100, 2),
+             "plan_cold_min": p_cold, "hive_cold_min": h_cold}
+        r["saved_gbp"] = round(r["hive_gbp"] - r["plan_gbp"], 2)
+        d["compare"] = r
+        rows.append(r)
+        if full:
+            for k in ("plan_h", "hive_h", "plan_gbp", "hive_gbp", "plan_cold_min", "hive_cold_min"):
+                tot[k] += r[k]
+            tot["n"] += 1
+    n = int(tot["n"])
+    out = {"days": rows, "n_full": n, "kwh_per_hour": rate["kwh"], "rate_fitted": rate["fitted"], "rate_days": rate["days"],
+           "gas_rate": price, "model_confident": bool(m.get("confident"))}
+    if n:
+        out.update({k: round(tot[k], 2 if k.endswith("gbp") else 1) for k in ("plan_h", "hive_h", "plan_gbp", "hive_gbp")})
+        out["plan_cold_h"], out["hive_cold_h"] = round(tot["plan_cold_min"] / 60, 1), round(tot["hive_cold_min"] / 60, 1)
+        out["saved_gbp"] = round(out["hive_gbp"] - out["plan_gbp"], 2)
+        out["saved_week_gbp"] = round(out["saved_gbp"] * 7 / n, 2)
+        out["saved_pct"] = round(100 * out["saved_gbp"] / out["hive_gbp"]) if out["hive_gbp"] else 0
+    return out
+
+
 def week() -> dict:
     from . import thermal
     occ, temps = _occupancy(), _forecast()
@@ -326,6 +442,10 @@ def week() -> dict:
     skip = excluded_set()
     mornings = [{"date": w["date"], "time": _fmt(w["hour"] * 60), "why": w.get("why", ""), "weekend": w["weekend"],
                  "left_out": w["date"] in skip} for w in db.get_state("wake_log", [])[-10:]][::-1]
-    return {"days": days, "mornings": mornings, "calibration": calibration(occ, temps), "learning_days": round(thermal.learning_days(), 1), "learning_target": thermal.LEARNING_DAYS,
+    try:
+        cmp = compare(days, temps)
+    except Exception:
+        cmp = None
+    return {"days": days, "compare": cmp, "mornings": mornings, "calibration": calibration(occ, temps), "learning_days": round(thermal.learning_days(), 1), "learning_target": thermal.LEARNING_DAYS,
             "model_confident": bool(thermal.model().get("confident")), "low": LOW,
             "active": thermal.learning_done(), "recent": __import__("app.daytypes", fromlist=["x"]).recent()}
