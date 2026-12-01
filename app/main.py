@@ -312,7 +312,7 @@ PUBLIC_PATHS = {"/login", "/api/login", "/manifest.json", "/sw.js", "/healthz", 
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
-    if path in PUBLIC_PATHS or path.startswith("/static/") or path.startswith("/hook/") or _authed(request):
+    if path in PUBLIC_PATHS or path.startswith("/static/") or path.startswith("/hook/") or path.startswith("/reports/") or _authed(request):
         return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"detail": "Not logged in"}, status_code=401)
@@ -825,6 +825,40 @@ class Flag(BaseModel):
 def peaksave(f: Flag):
     db.set_state("peaksave", f.on)
     return {"peaksave": f.on}
+
+
+@app.get("/reports/{name}")
+def report_pdf(name: str, k: str = ""):
+    """A report PDF: opens from the notification link (signed) or when logged in."""
+    from . import pdfreport
+    import os
+    if "/" in name or not name.endswith(".pdf") or not pdfreport.check_link(name, k):
+        raise HTTPException(403, "Link not valid")
+    path = os.path.join(pdfreport.REPORTS, name)
+    if not os.path.exists(path):
+        raise HTTPException(404, "Report not found")
+    return FileResponse(path, media_type="application/pdf", filename=name, content_disposition_type="inline")
+
+
+@app.get("/api/reports")
+def reports_list():
+    from . import pdfreport
+    return pdfreport.listing()
+
+
+class MakeReport(BaseModel):
+    kind: str
+
+
+@app.post("/api/reports")
+async def reports_make(m: MakeReport):
+    from . import pdfreport
+    fn = pdfreport.weekly if m.kind == "weekly" else pdfreport.monthly
+    try:
+        name = await asyncio.to_thread(fn, True)
+    except Exception as e:
+        raise HTTPException(500, f"Couldn't make the report: {e}")
+    return {"name": name, "url": pdfreport.link(name), "reports": pdfreport.listing()}
 
 
 @app.get("/api/routine")

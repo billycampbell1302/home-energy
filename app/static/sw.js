@@ -11,7 +11,7 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || '/';
   e.waitUntil(self.clients.matchAll({type: 'window'}).then((cs) => {
-    if (!cs.length) return self.clients.openWindow(url);
+    if (!cs.length || url.startsWith('/reports/')) return self.clients.openWindow(url);   // PDFs open on their own
     // tell the open app what was tapped (e.g. the comfort check-in) and bring it forward
     cs[0].postMessage({open: url});
     return cs[0].focus();

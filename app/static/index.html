@@ -226,6 +226,14 @@
 
   <!-- ENERGY: money and meter -->
   <section class="tab" id="tab-energy">
+    <details class="card setting fold" id="f-reports">
+      <summary><span>📄 Reports (PDF)</span><span class="status" id="fs-reports"></span></summary>
+      <div class="setting-body">
+        <p class="muted" style="font-size:13px">A PDF every Monday morning (last week) and on the 1st (last month), sent as a notification. Tap one to open it – from there you can share, save to Files or print.</p>
+        <div class="wrap" style="margin-bottom:8px"><button class="small" onclick="makeReport('weekly')">Make last week's now</button><button class="small" onclick="makeReport('monthly')">Make last month's now</button></div>
+        <div id="reports"></div>
+      </div>
+    </details>
     <details class="card setting fold" id="f-tariffs">
       <summary><span>🔁 Compare tariffs</span><span class="status" id="fs-tariffs"></span></summary>
       <div class="setting-body">

@@ -38,7 +38,7 @@ function onTab(tab) {
     loadWeekCheck(); loadLearning(); loadPlan(); loadComfort(); loadThermal(); loadRoutine();
     loadSmartReport(); loadSummary(); loadHistory(24); loadEvents();
   }
-  if (tab === 'energy') { loadEnergy(30); loadReport(); loadTariffs(); }
+  if (tab === 'energy') { loadEnergy(30); loadReport(); loadTariffs(); loadReports(); }
   if (tab === 'devices') { loadAppliances(false); loadOverview(); }
   if (tab === 'setup') {
     if ($('share-btns')) $('share-btns').innerHTML = Object.keys(S.presence || {}).filter((p) => { try { return p !== localStorage.getItem('me'); } catch (_) { return true; } })
@@ -581,6 +581,19 @@ async function loadWeekCheck(data) {
     (w.confirmed ? '<p class="ok" style="margin-top:8px">✓ Confirmed this week – thanks</p>'
       : `<button class="primary" style="margin-top:10px;width:100%" onclick="api('/api/week/confirm',{}).then((r)=>{loadWeekCheck(r);toast('Thanks – week confirmed')})">✓ All correct</button>`);
 }
+// ---------- PDF reports ----------
+function renderReports(list) {
+  setFold('reports', list.length ? `${list.length} report${list.length > 1 ? 's' : ''}` : 'first one on Monday');
+  $('reports').innerHTML = list.length ? list.map((r) => `<a class="line" href="${r.url}" target="_blank" style="text-decoration:none;color:inherit"><span>📄</span><span style="flex:1">${r.kind === 'weekly' ? 'Week of' : 'Month of'} ${new Date(r.date).toLocaleDateString([], r.kind === 'weekly' ? {day: 'numeric', month: 'short', year: 'numeric'} : {month: 'long', year: 'numeric'})}</span><span class="muted">Open ›</span></a>`).join('')
+    : '<p class="muted">No reports yet.</p>';
+}
+async function loadReports() { try { renderReports(await api('/api/reports')); } catch (_) {} }
+async function makeReport(kind) {
+  toast('Making the report…');
+  try { const r = await api('/api/reports', {kind}); renderReports(r.reports); window.open(r.url, '_blank'); }
+  catch (e) { toast(e.message || 'Could not make the report'); }
+}
+
 // ---------- tariff comparison ----------
 async function loadTariffs() {
   let r;

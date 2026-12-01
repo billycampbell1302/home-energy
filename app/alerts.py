@@ -154,7 +154,16 @@ def check(errors: dict):
 
     # 9. Monthly report on the 1st, after 9am
     d = datetime.now()
-    if d.day == 1 and d.hour >= 9:
+    # PDF reports: weekly on Monday from 08:00, monthly on the 1st from 09:00
+    try:
+        from . import pdfreport
+        if d.weekday() == 0 and d.hour >= 8:
+            pdfreport.weekly()
+        if d.day == 1 and d.hour >= 9:
+            pdfreport.monthly()
+    except Exception as e:
+        errors["reports"] = str(e)
+    if False and d.day == 1 and d.hour >= 9:
         from . import report
         key = f"monthly_{d.year}_{d.month}"
         if not db.get_state(key):
