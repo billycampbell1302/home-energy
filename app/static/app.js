@@ -531,8 +531,8 @@ function whoLine(b, i) {
 }
 function renderCompare() {
   const c = PLAN.compare, card = $('plan-cmp-card');
-  if (!c) { card.hidden = true; return; }
   card.hidden = false;
+  if (!c || c.error) { $('plan-cmp').innerHTML = `<p class="muted">${esc((c && c.error) || 'Not available yet')}</p>`; return; }
   const gp = (v) => '£' + Number(v).toFixed(2);
   const sv = (v) => v > 0.004 ? `<span style="color:#5fd38d">saves ${gp(v)}</span>` : v < -0.004 ? `<span style="color:#ff8a3d">costs ${gp(-v)} more</span>` : 'same';
   let h = '';
@@ -576,7 +576,7 @@ function renderPlanDay() {
   } else {
     html += `<div class="muted" style="font-size:13px">Based on ${d.days_seen} ${esc(d.days_seen === 1 ? d.plural.slice(0, -1) : d.plural)} · covers ${d.known_hours} of 24 h so far` +
       (d.known_hours >= 23 ? ` · warm for <b>${d.warm_hours} h</b> vs ${d.hive_hours} h on your Hive schedule` : '') + '</div>';
-    if (d.compare) {
+    if (d.compare && d.compare.plan_gbp != null) {
       const c = d.compare, diff = c.saved_gbp;
       html += `<div style="font-size:14px;margin-top:6px;padding:8px;border-radius:8px;background:var(--card2,#1b1f27)">🔥 Boiler on about <b>${c.plan_h} h</b> (£${c.plan_gbp.toFixed(2)}) with the plan vs <b>${c.hive_h} h</b> (£${c.hive_gbp.toFixed(2)}) on your Hive schedule` +
         (c.full ? ` – ${diff >= 0 ? `<b style="color:#5fd38d">saves £${diff.toFixed(2)}</b>` : `<b style="color:#ff8a3d">£${(-diff).toFixed(2)} more</b>`}` : ' <span class="muted">(part data – gaps copy Hive)</span>') +

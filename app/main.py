@@ -346,7 +346,10 @@ def logout():
 # ---------------- pages ----------------
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    # Version stamp on the script and styles so the iPhone app always picks up a new version after an update
+    v = int(max((STATIC / f).stat().st_mtime for f in ("app.js", "style.css")))
+    html = (STATIC / "index.html").read_text().replace('/static/app.js"', f'/static/app.js?v={v}"').replace('/static/style.css"', f'/static/style.css?v={v}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/login")

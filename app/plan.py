@@ -443,9 +443,9 @@ def week() -> dict:
     mornings = [{"date": w["date"], "time": _fmt(w["hour"] * 60), "why": w.get("why", ""), "weekend": w["weekend"],
                  "left_out": w["date"] in skip} for w in db.get_state("wake_log", [])[-10:]][::-1]
     try:
-        cmp = compare(days, temps)
-    except Exception:
-        cmp = None
+        cmp = compare(days, temps) or {"error": "The flat's warm-up and heat-loss model isn't ready yet"}
+    except Exception as e:
+        cmp = {"error": f"Couldn't work it out ({type(e).__name__}: {e})"}
     return {"days": days, "compare": cmp, "mornings": mornings, "calibration": calibration(occ, temps), "learning_days": round(thermal.learning_days(), 1), "learning_target": thermal.LEARNING_DAYS,
             "model_confident": bool(thermal.model().get("confident")), "low": LOW,
             "active": thermal.learning_done(), "recent": __import__("app.daytypes", fromlist=["x"]).recent()}
