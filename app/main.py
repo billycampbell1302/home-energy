@@ -800,8 +800,23 @@ def week_confirm():
 
 @app.get("/api/tariffs/compare")
 def tariffs_compare():
-    return {"scan": db.get_state("tariff_scan"), "state": db.get_state("tariff_scan_state", {"state": "none"}),
+    from . import tariffs
+    return {"scan": tariffs.apply_blocks(db.get_state("tariff_scan")), "state": db.get_state("tariff_scan_state", {"state": "none"}),
             "peaksave": bool(db.get_state("peaksave"))}
+
+
+class TariffHide(BaseModel):
+    code: str
+    hide: bool = True
+
+
+@app.post("/api/tariffs/hide")
+def tariffs_hide(body: TariffHide):
+    """'Not available to me' - hides a deal from the comparison (and every future check)."""
+    h = set(db.get_state("tariff_hidden", []))
+    (h.add if body.hide else h.discard)(body.code)
+    db.set_state("tariff_hidden", sorted(h))
+    return tariffs_compare()
 
 
 @app.post("/api/tariffs/compare")

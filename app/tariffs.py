@@ -83,22 +83,44 @@ def _latest(prods):
     return list(best.values())
 
 
+_RULES = [
+    # (pattern, why) - checked against the deal's name, code and description
+    (r"test|do not use|dummy|internal|pilot|trial|\bbeta\b|prototype", "test or trial deal"),
+    (r"employee|staff|colleague|ambassador", "for the supplier's staff"),
+    (r"loyal|existing (customer|member)|retention|renewal|retain|for current customers|acquisition", "for existing customers only"),
+    (r"exclusive|partner|collective|price ?comparison|via (uswitch|moneysupermarket|compare)|\bmse\b|cashback|club|member|referral|affiliate",
+     "only through a comparison site, partner or club"),
+    (r"\bzero\b|zero bills|fan ?club|power ?pack|community|landlord|social tariff|warm home|student|new build|newbuild", "for specific homes or schemes"),
+    (r"\bev\b|intelligent|go ?electric|\bgo\b|drive|electric (car|vehicle|driver)|charg|pod ?point|\\bpod\\b|plug ?& ?power|ohme|tesla|myenergi|zappi|hypervolt|wallbox|\bkia\b|\bbmw\b|volkswagen|jaguar|\bbp\b",
+     "needs an electric car or charger"),
+    (r"heat ?pump|cosy|pumped|\bashp\b", "needs a heat pump"),
+    (r"\bsnug\b|storage heat|economy ?10|\be10\b|heatwise", "for electric storage heaters"),
+    (r"flux|solar|battery|export|outgoing|\bseg\b", "needs solar or a battery"),
+    (r"prepay|pay ?as ?you ?go|\bpayg\b|business|commercial", "prepay or business"),
+    (r"only (available|open) (to|for)|must (have|own|be)|by invitation|invite only|eligible customers|subject to eligibility", "has eligibility rules"),
+]
+
+
 def _blocked(p) -> str:
-    nm = f"{p.get('display_name', '')} {p.get('full_name', '')} {p.get('description', '')}"
-    why = []
+    nm = " ".join(str(p.get(k) or "") for k in ("display_name", "full_name", "name", "code", "description", "desc")).replace("_", " ")
     if p.get("is_restricted"):
-        why.append("restricted offer")
-    if re.search(r"\bzero\b|staff|employee|pilot|trial|loyalty|existing customer", nm, re.I):
-        why.append("special offer, not open to everyone")
-    if re.search(r"intelligent|\bgo\b|\bEV\b|electric (car|vehicle|driver)|charger|drive", nm, re.I):
-        why.append("needs an electric car or charger")
-    if re.search(r"heat ?pump|cosy", nm, re.I):
-        why.append("needs a heat pump")
-    if re.search(r"\bsnug\b|storage heat", nm, re.I):
-        why.append("for electric storage heaters")
-    if re.search(r"flux|solar|battery|export", nm, re.I):
-        why.append("needs solar and a battery")
+        return "restricted offer"
+    why = []
+    for pat, reason in _RULES:
+        if reason not in why and re.search(pat, nm, re.I):
+            why.append(reason)
     return "; ".join(why)
+
+
+def apply_blocks(scan: dict | None) -> dict | None:
+    """Re-check every deal with the current rules and your own 'not available to me' list (no re-scan needed)."""
+    if not scan:
+        return scan
+    hidden = set(db.get_state("tariff_hidden", []))
+    for x in scan.get("elec", []) + scan.get("gas", []):
+        x["blocked"] = _blocked(x) or ("you marked it not available" if x.get("code") in hidden else "")
+        x["hidden"] = x.get("code") in hidden
+    return scan
 
 
 def _rates(url, frm, to):
@@ -192,7 +214,8 @@ def scan() -> dict:
             e_out, g_out = [], []
             name = p.get("display_name") or p.get("full_name") or p["code"]
             base = {"supplier": src["name"], "name": name, "code": p["code"], "fixed": not p.get("is_variable"),
-                    "term": p.get("term"), "blocked": _blocked(p), "tracker": bool(p.get("is_tracker"))}
+                    "term": p.get("term"), "blocked": _blocked(p), "tracker": bool(p.get("is_tracker")),
+                    "desc": re.sub(r"\s+", " ", str(p.get("description") or ""))[:400]}
             pay = lambda reg_tariffs: (reg_tariffs or {}).get(reg, {}).get("direct_debit_monthly") if reg_tariffs else None
             s1, s2, g1 = pay(d.get("single_register_electricity_tariffs")), pay(d.get("dual_register_electricity_tariffs")), pay(d.get("single_register_gas_tariffs"))
             url = f"{src['base']}/products/{p['code']}"

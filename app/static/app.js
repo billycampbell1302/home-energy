@@ -642,6 +642,10 @@ async function loadTariffs() {
   else $('tf-msg').textContent = r.scan ? `Checked ${new Date(r.scan.made * 1000).toLocaleDateString([], {day: 'numeric', month: 'short'})} · based on ${r.scan.days} days of your use (${r.scan.from.slice(5)} to ${r.scan.to.slice(5)}), scaled to a year` : '';
   if (r.scan) renderTariffs(r.scan);
 }
+async function tariffHide(code, hide) {
+  const r = await api('/api/tariffs/hide', {code, hide});
+  if (r.scan) renderTariffs(r.scan);
+}
 async function tariffScan() { await api('/api/tariffs/compare', {}); loadTariffs(); }
 function renderTariffs(s) {
   const c = s.current, cur = (c.elec || 0) + (c.gas || 0);
@@ -649,7 +653,8 @@ function renderTariffs(s) {
   const diff = (v, base) => { const d = base - v; return d > 5 ? `<span class="ok">save ${gbp(d)}</span>` : d < -5 ? `<span class="muted">${gbp(-d)} more</span>` : '<span class="muted">about the same</span>'; };
   const ok = (l) => l.filter((x) => !x.blocked);
   const row = (x, base) => `<div class="line" style="display:block"><div class="row"><b style="font-size:14px">${esc(x.supplier)} · ${esc(x.name)}</b><span>${gbp(x.year)}</span></div>
-    <div class="row muted" style="font-size:12px"><span>${esc(x.kind)}${x.rate ? ' · ' + (typeof x.rate === 'number' ? x.rate.toFixed(1) + 'p' : esc(x.rate)) : ''} · standing ${x.standing.toFixed(1)}p/day${x.fixed ? ' · fixed' + (x.term ? ` ${x.term} months` : '') : ' · variable'}${x.exit ? ` · exit fee £${x.exit.toFixed(0)}` : ''}</span><span>${diff(x.year, base)}</span></div></div>`;
+    <div class="row muted" style="font-size:12px"><span>${esc(x.kind)}${x.rate ? ' · ' + (typeof x.rate === 'number' ? x.rate.toFixed(1) + 'p' : esc(x.rate)) : ''} · standing ${x.standing.toFixed(1)}p/day${x.fixed ? ' · fixed' + (x.term ? ` ${x.term} months` : '') : ' · variable'}${x.exit ? ` · exit fee £${x.exit.toFixed(0)}` : ''}</span><span>${diff(x.year, base)}</span></div>
+    <button class="small" style="margin-top:4px;font-size:12px;padding:3px 8px" onclick="tariffHide('${esc(x.code)}', true)">✕ Can't get this one</button></div>`;
   const e = ok(s.elec), g = ok(s.gas);
   // best one-supplier dual fuel
   const dual = {};
@@ -665,8 +670,8 @@ function renderTariffs(s) {
     '<h3 style="font-size:15px;margin:14px 0 4px">Electricity</h3>' + e.slice(0, 8).map((x) => row(x, c.elec)).join('') +
     (g.length ? '<h3 style="font-size:15px;margin:14px 0 4px">Gas</h3>' + g.slice(0, 6).map((x) => row(x, c.gas || 0)).join('') : '') +
     `<details style="margin-top:10px"><summary class="muted" style="font-size:13px">Not open to you (${s.elec.length - e.length + s.gas.length - g.length})</summary>` +
-    s.elec.concat(s.gas).filter((x) => x.blocked).map((x) => `<div class="muted" style="font-size:12px;padding:3px 0">${esc(x.supplier)} · ${esc(x.name)} – ${esc(x.blocked)}</div>`).join('') + '</details>' +
-    `<p class="muted" style="font-size:12px;margin-top:8px">Half-hourly deals (like Agile) need your smart meter switched to half-hourly – the new supplier does that. Your British Gas fix may have an exit fee. A year is scaled up from the last 30 days, so winter months make it read high – compare the deals against each other rather than the exact £.</p>`;
+    s.elec.concat(s.gas).filter((x) => x.blocked).filter((x, i, a) => a.findIndex((y) => y.code === x.code) === i).map((x) => `<div class="muted" style="font-size:12px;padding:3px 0">${esc(x.supplier)} · ${esc(x.name)} – ${esc(x.blocked)}${x.hidden ? ` <a href="#" onclick="tariffHide('${esc(x.code)}', false);return false">show again</a>` : ''}</div>`).join('') + '</details>' +
+    `<p class="muted" style="font-size:12px;margin-top:8px">Only deals anyone can sign up to directly are shown. If one still isn't open to you, tap <b>✕ Can't get this one</b> and it stays hidden. Half-hourly deals (like Agile) need your smart meter switched to half-hourly – the new supplier does that. Your British Gas fix may have an exit fee. A year is scaled up from the last 30 days, so winter months make it read high – compare the deals against each other rather than the exact £.</p>`;
 }
 async function loadComfort() {
   try {
