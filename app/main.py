@@ -560,7 +560,7 @@ def diagnostics():
     L.append(f"ROUTER: last report {ago(db.get_state('router_last_report', 0))} · settling={router.settling()}")
     devs, roles = db.get_state("router_devices", {}), db.get_state("router_roles", {})
     for mac, role in roles.items():
-        if role.startswith("person:") or role in ("streamer", "kids"):
+        if role.startswith(("person:", "tablet:")) or role in ("streamer", "kids", "kids_tv"):
             d = devs.get(mac, {})
             L.append(f"  {role:14} {d.get('name') or '?':24} …{mac[-5:]} seen {ago(d.get('last_seen', 0))} · {round(d.get('bps', 0) * 8 / 1000)} kbps")
     L.append(f"  router people_home: {router.people_home()} · flow offloading={db.get_state('router_offload', '?')}")
@@ -1320,6 +1320,8 @@ def devices_overview():
         "people_without_phone": [p for p in PEOPLE if not any(ph["person"] == p for ph in phones)],
         "streamers": [d for d in rdev if d["role"] == "streamer"],
         "kids": [d for d in rdev if d["role"] == "kids"],
+        "kids_tv": [d for d in rdev if d["role"] == "kids_tv"],
+        "tablets": [{**d, "person": d["role"][7:]} for d in rdev if d["role"].startswith("tablet:")],
         "other_wifi": [d for d in rdev if d["role"] in ("", "ignore")],
         "heating": hive.summary() if hive.last_nodes else None,
         "appliances": connectlife.appliances() if connectlife.is_configured() else [],
@@ -1348,7 +1350,8 @@ class RouterRole(BaseModel):
 @app.post("/api/router/role")
 def router_role(r: RouterRole):
     from . import router
-    if r.role not in ("", "streamer", "kids", "ignore") and not (r.role.startswith("person:") and r.role[7:] in PEOPLE):
+    if r.role not in ("", "streamer", "kids", "kids_tv", "ignore") \
+            and not (r.role.startswith(("person:", "tablet:")) and r.role[7:] in PEOPLE):
         raise HTTPException(400, "Unknown role")
     router.set_role(r.mac, r.role)
     return router_status()

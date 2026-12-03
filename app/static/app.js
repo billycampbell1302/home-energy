@@ -947,14 +947,19 @@ async function loadRouter() {
     : r.last_report ? `⚠️ No report from the router for ${ago(r.last_report).replace(' ago', '')} – check the scheduled task.` : 'Not set up yet.';
   $('router-setup').style.display = r.active ? 'none' : 'block';
   if (!r.devices.length) { $('router-devices').innerHTML = ''; return; }
-  const opts = [['', '—'], ...r.people.map((p) => ['person:' + p, p + "'s phone"]), ['streamer', 'Fire Stick / TV streamer'], ['kids', "Kids' tablet / console"], ['ignore', 'Ignore']];
-  $('router-devices').innerHTML = `<p class="muted" style="margin-bottom:4px">Devices on your network (Wi-Fi and wired) – phones and Fire Sticks are recognised by name; fix any that are wrong:</p>` +
-    r.devices.slice(0, 40).map((d) => `<div class="device row" style="gap:8px">
+  const opts = [['', '— not set —'], ...r.people.map((p) => ['person:' + p, p + "'s phone"]), ...r.people.map((p) => ['tablet:' + p, p + "'s iPad / tablet"]),
+    ['streamer', 'Living room Fire Stick / TV'], ['kids_tv', "Kids' Fire Stick"], ['kids', "Kids' tablet / console"], ['ignore', 'Ignore']];
+  const GROUPS = [['Phones', (x) => x.startsWith('person:')], ["Adults' iPads & tablets", (x) => x.startsWith('tablet:')], ['Living room TV', (x) => x === 'streamer'],
+    ["Kids' Fire Sticks", (x) => x === 'kids_tv'], ["Kids' tablets & consoles", (x) => x === 'kids'], ['Not set yet', (x) => x === ''], ['Ignored', (x) => x === 'ignore']];
+  const dev = (d) => `<div class="device row" style="gap:8px">
       <div style="min-width:0"><b>${esc(d.name || 'Unnamed device')}</b><div class="muted" style="font-size:12px">${d.wired ? '🔌 wired · ' : ''}${esc(d.mac)} · ${d.seen_ago < 120 ? 'online' : 'seen ' + ago(Date.now() / 1000 - d.seen_ago)}${d.kbps > 50 ? ' · ' + d.kbps + ' kbit/s' : ''}</div></div>
       <select onchange="setRouterRole('${d.mac}', this.value)" style="font:inherit;background:#11141a;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px">
-        ${opts.map(([v, l]) => `<option value="${v}" ${d.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('');
+        ${opts.map(([v, l]) => `<option value="${v}" ${d.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  const list = r.devices.slice(0, 60);
+  $('router-devices').innerHTML = `<p class="muted" style="margin-bottom:4px">Devices on your network (Wi-Fi and wired), grouped by what they're set as. Change any that are wrong – it moves to the right group next time this opens.</p>` +
+    GROUPS.map(([title, test]) => { const g = list.filter((d) => test(d.role)); return g.length ? `<div class="muted" style="font-size:12px;margin:12px 0 2px;text-transform:uppercase;letter-spacing:.04em">${esc(title)} (${g.length})</div>` + g.map(dev).join('') : ''; }).join('');
 }
-async function setRouterRole(mac, role) { await api('/api/router/role', {mac, role}); toast('Saved'); }
+async function setRouterRole(mac, role) { await api('/api/router/role', {mac, role}); toast('Saved'); loadRouter(); }
 
 async function saveEndDate() {
   const v = $('end-date').value;
@@ -1091,10 +1096,17 @@ async function loadOverview() {
   $('tv-devs').innerHTML = o.streamers.map((d) => row(d.name || 'Fire Stick', `${seen(d)}${d.kbps > 50 ? ' · ' + (d.kbps / 1000).toFixed(1) + ' Mbit/s' : ''}`,
     d.streaming ? pill('▶ streaming', 'on') : d.online ? pill('idle') : pill('off', 'away'))).join('');
 
-  // Kids' devices
-  $('kids-dev-card').style.display = o.kids.length ? 'block' : 'none';
-  $('kids-devs').innerHTML = o.kids.map((d) => row(d.name || "Kids' device", seen(d),
-    d.in_use ? pill('in use', 'on') : d.online ? pill('idle') : pill('off', 'away'))).join('');
+  // Adults' tablets (shown, but not used)
+  $('tablets-card').style.display = o.tablets.length ? 'block' : 'none';
+  $('tablets').innerHTML = o.tablets.map((d) => row(`${d.person}'s iPad / tablet`, `${esc(d.name || d.mac)} · ${seen(d)}`, pill('not used'))).join('');
+
+  // Kids' devices: Fire Sticks and tablets
+  const kidsAll = (o.kids_tv || []).length + o.kids.length;
+  $('kids-dev-card').style.display = kidsAll ? 'block' : 'none';
+  const kidRow = (d, what) => row(d.name || what, `${what} · ${seen(d)}`, d.in_use ? pill('in use', 'on') : d.online ? pill('idle') : pill('off', 'away'));
+  $('kids-devs').innerHTML =
+    ((o.kids_tv || []).length ? `<div class="muted" style="font-size:12px;margin:6px 0 2px">FIRE STICKS</div>` + o.kids_tv.map((d) => kidRow(d, "Kids' Fire Stick")).join('') : '') +
+    (o.kids.length ? `<div class="muted" style="font-size:12px;margin:8px 0 2px">TABLETS &amp; CONSOLES</div>` + o.kids.map((d) => kidRow(d, "Kids' tablet / console")).join('') : '');
 
   // Everything else on the Wi-Fi
   $('other-card').style.display = o.other_wifi.length ? 'block' : 'none';

@@ -22,13 +22,29 @@ KIDS_BPS = 25_000             # ~200 kbit/s: a tablet/console actually being use
 KIDS_HOLD = 5 * 60
 
 
+# Roles a device can have:
+#   person:<name>   that adult's phone          - presence (home / out) and "awake" for bedtime
+#   tablet:<name>   that adult's iPad / tablet  - ignored for presence and bedtime (watched in bed, left at home)
+#   streamer        living-room Fire Stick / TV - someone's up / someone's in
+#   kids            kids' tablet / console      - kids are up
+#   kids_tv         kids' Fire Stick            - kids are up
+#   ignore          not used
+KIDS_ROLES = ("kids", "kids_tv")
+_TABLET = ("ipad", "tablet", "tab ", "-tab", "galaxy tab", "kindle")
+
+
+def is_tablet_name(n: str) -> bool:
+    n = (n or "").lower() + " "
+    return any(k in n for k in _TABLET)
+
+
 def _auto_role(name: str, mac: str) -> str:
     n = (name or "").lower()
     for p in PEOPLE:
         if p.lower() in n:
-            return "person:" + p
+            return ("tablet:" if is_tablet_name(n) else "person:") + p
     if any(k in n for k in ("fire", "amazon", "aft", "firetv", "fire-tv")):
-        return "streamer"
+        return "kids_tv" if any(k in n for k in ("kid", "bedroom", "boy", "girl")) else "streamer"
     return ""
 
 
@@ -60,7 +76,7 @@ def report(clients: list, uptime: int | None = None) -> dict:
         if c.get("wired"):
             # A phone (or anything ever seen on Wi-Fi) is never "wired": its address lingers in the router's
             # neighbour table after it leaves, which must not count as being home.
-            if d.get("wifi_ever") or role0.startswith("person:") or role0 == "kids" \
+            if d.get("wifi_ever") or role0.startswith(("person:", "tablet:")) or role0 == "kids" \
                     or any(w in (c.get("name") or d.get("name") or "").lower() for w in ("iphone", "ipad", "android", "galaxy", "pixel")):
                 continue
         else:
@@ -88,6 +104,12 @@ def report(clients: list, uptime: int | None = None) -> dict:
         devs[mac] = d
     # forget devices not seen for a week
     devs = {m: d for m, d in devs.items() if now - d.get("last_seen", 0) < 7 * 86400}
+    if not db.get_state("roles_tablets_split"):
+        # One-off: adults' iPads that were set as "<name>'s phone" become "<name>'s iPad" (they don't show who's home)
+        for m, r in list(roles.items()):
+            if r.startswith("person:") and is_tablet_name(devs.get(m, {}).get("name", "")):
+                roles[m] = "tablet:" + r[7:]
+        db.set_state("roles_tablets_split", True)
     db.set_state("router_devices", devs)
     db.set_state("router_roles", roles)
     db.set_state("router_last_report", now)
@@ -126,7 +148,7 @@ def kids_devices_in_use() -> list:
     now = time.time()
     devs, roles = db.get_state("router_devices", {}), db.get_state("router_roles", {})
     return [devs[m].get("name") or "Kids' device" for m, r in roles.items()
-            if r == "kids" and m in devs and devs[m].get("active_until", 0) > now
+            if r in KIDS_ROLES and m in devs and devs[m].get("active_until", 0) > now
             and now - devs[m].get("last_seen", 0) < 5 * 60]
 
 
