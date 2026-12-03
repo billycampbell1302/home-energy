@@ -59,6 +59,55 @@ def wanted() -> dict:
     return {k: saved.get(k, True) for k in FEATURES}
 
 
+# ---------- the boiler's own settings ----------
+BOILER_DEFAULT = {"model": "Vaillant ecoTEC pro 24 (combi)", "flow": 70, "dhw": 60, "changes": []}
+
+
+def boiler() -> dict:
+    b = db.get_state("boiler")
+    if not b:
+        b = {**BOILER_DEFAULT, "changes": [{"ts": int(time.time()), "flow": 70, "dhw": 60}]}
+        db.set_state("boiler", b)
+    return b
+
+
+def set_boiler(flow: int | None = None, dhw: int | None = None) -> dict:
+    b = boiler()
+    new = {"flow": flow if flow is not None else b["flow"], "dhw": dhw if dhw is not None else b["dhw"]}
+    if new["flow"] != b["flow"] or new["dhw"] != b["dhw"]:
+        b["changes"] = (b.get("changes") or [])[-20:] + [{"ts": int(time.time()), **new}]
+        b.update(new)
+        db.set_state("boiler", b)
+        db.set_state("thermal_model", None)      # relearn now
+    return b
+
+
+def flow_changed_at() -> float:
+    """When the radiator temperature was last changed - warm-up speed is relearnt from then."""
+    ch = boiler().get("changes") or []
+    last = 0
+    for i in range(1, len(ch)):
+        if ch[i]["flow"] != ch[i - 1]["flow"]:
+            last = ch[i]["ts"]
+    return last
+
+
+def boiler_advice() -> dict:
+    b = boiler()
+    tips = []
+    if b["flow"] > 60:
+        tips.append({"id": "flow", "title": f"Turn the radiator temperature down from {b['flow']}° to 60°",
+                     "body": "Below about 60° a condensing combi like yours condenses most of the time and gets back heat that would "
+                             "otherwise go up the flue. Research for the charity Nesta found about 9% less gas going from 80° to 60°; "
+                             f"from {b['flow']}° expect a bit less. Rooms warm up a little slower – the app relearns the warm-up "
+                             "speed and starts the heating earlier to make up for it. If the flat doesn't reach temperature on the "
+                             "coldest days, go back up 5°."})
+    if b["dhw"] > 60:
+        tips.append({"id": "dhw", "title": f"Hot water could come down from {b['dhw']}° to about 55°",
+                     "body": "On a combi there's no tank, so no hygiene reason to keep it hot – it just mixes with more cold at the tap."})
+    return {**b, "flow_changed_at": flow_changed_at(), "tips": tips}
+
+
 # ---------- learning ----------
 def _rows(days: int = 60):
     with db._lock:
@@ -155,9 +204,13 @@ def learn() -> dict:
                 k, e_coef = k2, e2
 
     heats, lags = [], []
+    since = flow_changed_at()
+    heat_runs = [r for r in runs if r[0]["on"]]
+    if since and sum(1 for r in heat_runs if r[0]["ts"] >= since) >= 3:
+        heat_runs = [r for r in heat_runs if r[0]["ts"] >= since]      # radiator temperature changed: warm-up speed from then on
     if k:
-        for run in runs:
-            if not run[0]["on"] or len(run) < 4:
+        for run in heat_runs:
+            if len(run) < 4:
                 continue
             hours = (run[-1]["ts"] - run[0]["ts"]) / 3600
             rise = run[-1]["t"] - run[0]["t"]

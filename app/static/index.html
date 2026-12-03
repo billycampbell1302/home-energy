@@ -352,6 +352,19 @@
   <!-- SETTINGS -->
   <section class="tab" id="tab-setup">
     <div class="section-title">Connections</div>
+    <details class="card setting" id="set-boiler">
+      <summary><span>🔥 Boiler settings</span><span class="status" id="st-boiler"></span></summary>
+      <div class="setting-body">
+      <p class="muted" id="boiler-model"></p>
+      <div class="row" style="gap:10px;margin:6px 0">
+        <label style="flex:1">Radiators (flow) °C<input id="boiler-flow" type="number" min="30" max="85" inputmode="numeric"></label>
+        <label style="flex:1">Hot water °C<input id="boiler-dhw" type="number" min="35" max="70" inputmode="numeric"></label>
+      </div>
+      <button class="primary" onclick="saveBoiler()">Save</button>
+      <p class="muted" style="font-size:12px">Change these here whenever you change them on the boiler – the app relearns how fast the flat warms up from that day.</p>
+      <div id="boiler-tips"></div>
+      </div>
+    </details>
     <details class="card setting" id="set-hive">
       <summary><span>🔥 Hive heating</span><span class="status" id="st-hive"></span></summary>
       <div class="setting-body">

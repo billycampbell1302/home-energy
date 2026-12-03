@@ -43,7 +43,7 @@ function onTab(tab) {
   if (tab === 'setup') {
     if ($('share-btns')) $('share-btns').innerHTML = Object.keys(S.presence || {}).filter((p) => { try { return p !== localStorage.getItem('me'); } catch (_) { return true; } })
       .map((p) => `<button class="small primary" onclick="shareWith('${esc(p)}')">Share with ${esc(p)}</button>`).join('');
-    fillFix(); loadSetup(); loadVersion(); loadTariffForm(); loadRouter(); loadPush(); loadThermal();
+    fillFix(); loadSetup(); loadVersion(); loadTariffForm(); loadRouter(); loadBoiler(); loadPush(); loadThermal();
     setTimeout(settingStatuses, 1500);
     api('/api/setup/octopus').then(showOctopus).catch(() => {});
   }
@@ -70,6 +70,20 @@ function showOctopus(s) {
   else if (s.state === 'error') $('oct-status').textContent = '⚠️ ' + s.error;
   const st = $('st-octopus');
   if (st) { st.textContent = s.state === 'done' ? 'Imported' : s.state === 'error' ? 'Failed' : 'Optional'; st.className = 'status' + (s.state === 'done' ? ' ok' : ''); }
+}
+async function loadBoiler(b) {
+  try {
+    b = b || await api('/api/boiler');
+    $('boiler-model').textContent = b.model;
+    $('boiler-flow').value = b.flow; $('boiler-dhw').value = b.dhw;
+    const st = $('st-boiler'); if (st) { st.textContent = `${b.flow}° · ${b.dhw}°`; st.className = 'status ' + (b.tips.length ? 'off' : 'ok'); }
+    $('boiler-tips').innerHTML = b.tips.map((t) => `<div class="banner" style="margin-top:8px"><b>💡 ${esc(t.title)}</b><div style="font-size:13px;margin-top:4px">${esc(t.body)}</div></div>`).join('') +
+      (b.flow_changed_at ? `<p class="muted" style="font-size:12px">Radiator temperature last changed ${new Date(b.flow_changed_at * 1000).toLocaleDateString([], {day: 'numeric', month: 'short'})} – warm-up speed learnt from then.</p>` : '');
+  } catch (_) {}
+}
+async function saveBoiler() {
+  try { loadBoiler(await api('/api/boiler', {flow: +$('boiler-flow').value, dhw: +$('boiler-dhw').value})); toast('Saved'); }
+  catch (e) { toast(e.message || 'Could not save'); }
 }
 function settingStatuses() {
   const vis = (id) => $(id) && $(id).style.display !== 'none';

@@ -1342,6 +1342,26 @@ def router_status():
     }
 
 
+class BoilerSet(BaseModel):
+    flow: int | None = None
+    dhw: int | None = None
+
+
+@app.get("/api/boiler")
+def boiler_get():
+    from . import thermal
+    return thermal.boiler_advice()
+
+
+@app.post("/api/boiler")
+def boiler_set(b: BoilerSet):
+    from . import thermal
+    if (b.flow is not None and not 30 <= b.flow <= 85) or (b.dhw is not None and not 35 <= b.dhw <= 70):
+        raise HTTPException(400, "Radiators 30–85°, hot water 35–70°")
+    thermal.set_boiler(b.flow, b.dhw)
+    return thermal.boiler_advice()
+
+
 class RouterRole(BaseModel):
     mac: str
     role: str
