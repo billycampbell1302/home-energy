@@ -91,7 +91,7 @@ _RULES = [
     (r"exclusive|partner|collective|price ?comparison|via (uswitch|moneysupermarket|compare)|\bmse\b|cashback|club|member|referral|affiliate",
      "only through a comparison site, partner or club"),
     (r"\bzero\b|zero bills|fan ?club|power ?pack|community|landlord|social tariff|warm home|student|new build|newbuild", "for specific homes or schemes"),
-    (r"\bev\b|intelligent|go ?electric|\bgo\b|drive|electric (car|vehicle|driver)|charg|pod ?point|\\bpod\\b|plug ?& ?power|ohme|tesla|myenergi|zappi|hypervolt|wallbox|\bkia\b|\bbmw\b|volkswagen|jaguar|\bbp\b",
+    (r"\bev\b|intelligent|go ?electric|\bgo\b|drive|electric (car|vehicle|driver)|charg|pod ?point|\bpod\b|plug ?& ?power|ohme|tesla|myenergi|zappi|hypervolt|wallbox|\bkia\b|\bbmw\b|volkswagen|jaguar|\bbp\b",
      "needs an electric car or charger"),
     (r"heat ?pump|cosy|pumped|\bashp\b", "needs a heat pump"),
     (r"\bsnug\b|storage heat|economy ?10|\be10\b|heatwise", "for electric storage heaters"),
