@@ -63,11 +63,20 @@ def wanted() -> dict:
 BOILER_DEFAULT = {"model": "Vaillant ecoTEC pro 24 (combi)", "flow": 70, "dhw": 60, "changes": []}
 
 
+FLOW60_AT = 1796319300     # 3 Dec 2026 17:35 - Billy turned radiators 70° -> 60° (hot water stays 60°)
+
+
 def boiler() -> dict:
     b = db.get_state("boiler")
     if not b:
-        b = {**BOILER_DEFAULT, "changes": [{"ts": int(time.time()), "flow": 70, "dhw": 60}]}
-        db.set_state("boiler", b)
+        b = {**BOILER_DEFAULT, "changes": [{"ts": FLOW60_AT - 86400 * 30, "flow": 70, "dhw": 60}]}
+    if not db.get_state("boiler_flow60_done"):
+        if b["flow"] == 70 and not any(c["ts"] > FLOW60_AT for c in b.get("changes") or []):
+            b["changes"] = (b.get("changes") or []) + [{"ts": FLOW60_AT, "flow": 60, "dhw": 60}]
+            b.update(flow=60, dhw=60)
+            db.set_state("thermal_model", None)
+        db.set_state("boiler_flow60_done", True)
+    db.set_state("boiler", b)
     return b
 
 
